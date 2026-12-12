@@ -26,7 +26,7 @@ noAns:['The AI gave no answer%s. Try a clearer photo or another section.','AI �
 badJson:['The AI reply was not valid JSON (%s) — try again.','AI का जवाब पूरा/सही JSON नहीं था (%s) — फिर कोशिश करें।'],
 understand:['Understand in Hindi','हिंदी में समझें'],pracBtn:['🎯 Practice','🎯 अभ्यास करें'],recrop:['✂️ Crop again','✂️ दोबारा क्रॉप करें'],
 ppEmpty:['Analyze a page first — practice sentences will appear here.','पहले किसी पेज का विश्लेषण करें, फिर यहाँ अभ्यास मिलेगा।'],
-chk:['Check','जाँचें'],nxt:['Next ›','अगला ›'],right:['🎉 Correct!','🎉 बिल्कुल सही!'],ans:['Correct answer:','सही उत्तर:'],
+chk:['Check','जाँचें'],nxt:['Next ›','अगला ›'],right:['✅ Correct!','✅ बिल्कुल सही!'],ans:['Correct answer:','सही उत्तर:'],wrong:['❌ Incorrect. Correct answer:','❌ गलत। सही उत्तर:'],full:['Complete sentence:','पूरा वाक्य:'],
 fcEmpty:['No cards yet. Words are added when you analyze a page.','अभी कोई कार्ड नहीं है। पेज एनालाइज़ करने पर शब्द यहाँ जुड़ते हैं।'],
 fcDone:['🎉 All cards done for today!','🎉 आज के सारे कार्ड पूरे!'],seen:['seen %s×','%s बार आया'],tap:['Tap to see the Hindi meaning','हिंदी अर्थ देखने के लिए टैप करें'],
 again:['Again','फिर से'],know:['Got it ✓','याद है ✓'],
@@ -134,11 +134,11 @@ const PROMPT=`You are a friendly teacher for Hindi-medium polytechnic/engineerin
 "english_answer":["exactly 5 short exam-ready bullet points in simple present tense, max 15 words each"],
 "keywords":[{"word":"English technical term","hindi":"Hindi meaning","example":"short simple English sentence"}],
 "connectors":[{"word":"e.g. consists of / whereas / proportional to","hindi":"Hindi meaning"}],
-"plug_and_play":[{"hindi":"Hindi sentence","english":"English sentence with ____ in place of each missing keyword","answers":["missing words in order"]}]}
+"plug_and_play":[{"hindi":"Hindi sentence","english":"English sentence with exactly one ____ in place of the missing keyword","answer":"the missing word or phrase","acceptable_answers":["other valid forms or synonyms, e.g. 1 / one"]}]}
 Rules:
 - hindi_explanation: teach the exact concept in this crop like a clear, friendly teacher talking to one student, in simple spoken Devanagari Hindi (technical English terms may stay in English). It MUST use strictly fewer words than the English text of the crop (word count is given below; if it is 0, count the words in the image yourself). Aim for about 60% of that count. No filler.
 - keywords: 6-10 items; each "word" must appear exactly as written in the crop text (1-3 words) so it can be highlighted.
-- connectors: 4-6 items. plug_and_play: exactly 3 items; blanks must be keywords or connectors from this crop. Use simple words.`;
+- connectors: 4-6 items. plug_and_play: exactly 3 items; each English sentence has exactly one blank (____) whose answer is a keyword or connector from this crop; acceptable_answers lists other correct forms (empty array if none). Use simple words.`;
 const MODELS=['gemini-3.5-flash-lite','gemini-4-hydrogen','gemini-3.5-flash'];
 const api=m=>`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -212,16 +212,42 @@ $('#out').onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(a==='re
 function setMode(m){M=m;$('#m-pp').classList.toggle('on',m==='pp');$('#m-fc').classList.toggle('on',m==='fc');m==='pp'?renderPP():renderFC()}
 $('#m-pp').onclick=()=>setMode('pp');$('#m-fc').onclick=()=>setMode('fc');
 const P={},F={};
-async function renderPP(){P.list=shuffle((await all('pages')).flatMap(p=>(p.data.plug_and_play||[]).map(q=>({...q,t:p.data.topic_title?.en||''}))));P.i=0;
+async function renderPP(){P.pool=(await all('cards')).map(c=>({w:c.word,k:c.kind}));P.list=shuffle((await all('pages')).flatMap(p=>(p.data.plug_and_play||[]).map(q=>normQ({...q,t:p.data.topic_title?.en||''})).filter(Boolean)));P.i=0;
   P.list.length?showQ():$('#prac').innerHTML=`<p class="empty">${tr('ppEmpty')}</p>`}
-function showQ(){const q=P.list[P.i%P.list.length],ans=q.answers||[];let n=0;
+const nz=x=>String(x??'').toLowerCase().replace(/[-–—]/g,' ').replace(/\s+/g,' ').trim().replace(/^[^\w]+|[^\w]+$/g,'');
+const COMMON=['usually','never','always','consists of','whereas','decreases','increases','depends on','proportional to','therefore','however','because'];
+// one entry per blank: a = primary answer, ok = every accepted (normalized) form; old saved items (answers[]) still work
+const pick=(q,...ks)=>{for(const k of ks){const v=q[k];if(typeof v==='string'&&v.trim())return v.trim();if(typeof v==='number')return String(v)}return ''};
+const sp=t=>String(t).replace(/\s+/g,' ').trim();
+// resolves the answer under any known key, recovers it from the completed sentence, or returns null (broken item is skipped)
+function normQ(q){
+  const eng=sp(pick(q,'english','sentence')),full=sp(pick(q,'full_sentence','completed_sentence','complete_sentence')),
+    raw=Array.isArray(q.answers)?q.answers.map(x=>String(x??'').trim()):[],nb=(eng.match(/_{2,}/g)||[]).length;
+  let answers=raw.length>1?raw:[pick(q,'answer','missing_word','blank','word','correct','correct_answer')||raw[0]||''];
+  if(!answers[0]&&full&&nb===1){const m=eng.match(/^([\s\S]*?)_{2,}([\s\S]*)$/);
+    if(m&&full.length>m[1].length+m[2].length&&full.startsWith(m[1])&&full.endsWith(m[2]))answers=[full.slice(m[1].length,full.length-m[2].length).trim()]}
+  if(!nb||answers.length<nb||answers.slice(0,nb).some(a=>!nz(a)))return null;
+  answers=answers.slice(0,nb);
+  const extra=Array.isArray(q.acceptable_answers)?q.acceptable_answers:[];
+  return{...q,english:eng,blanks:answers.map((a,i)=>({a,ok:new Set([a,...(i?[]:extra)].map(nz).filter(Boolean))}))}}
+function showQ(){const q=P.list[P.i%P.list.length],bl=q.blanks;let n=0;
   const sent=esc(q.english).replace(/_{2,}/g,()=>`<input class="bl" data-n="${n++}" autocomplete="off" autocapitalize="none" spellcheck="false">`);
+  // chips = the correct answer(s) + distractors (same kind from saved cards, then any saved card, then common exam words) -> 4 chips
+  const have=new Set(bl.flatMap(b=>[...b.ok])),kind=P.pool.find(c=>have.has(nz(c.w)))?.k,ds=[],want=Math.max(1,4-bl.length);
+  for(const pool of [P.pool.filter(c=>c.k===kind),P.pool,COMMON.map(w=>({w}))])
+    for(const c of shuffle([...pool])){const w=nz(c.w);if(ds.length<want&&w&&!have.has(w)&&!ds.includes(w))ds.push(w)}
+  const chips=shuffle([...new Set([...bl.map(b=>nz(b.a)),...ds])]).filter(w=>w&&w.trim().length>0);
   $('#prac').innerHTML=`<div class="card"><small>${esc(q.t)}</small><p class="big">${esc(q.hindi)}</p><p class="en">${sent}</p>
-  <div class="chips">${shuffle([...ans]).map(c=>`<button class="chip">${esc(c)}</button>`).join('')}</div><div id="res"></div>
+  <div class="chips">${chips.map(c=>`<button class="chip">${esc(c)}</button>`).join('')}</div><div id="res"></div>
   <div class="row"><button class="btn" id="chk">${tr('chk')}</button><button class="btn alt" id="nxt">${tr('nxt')}</button></div></div>`;
-  $$('.chip').forEach(c=>c.onclick=()=>{const b=$$('.bl').find(i=>!i.value);if(b){b.value=c.textContent;c.disabled=true}});
-  $('#chk').onclick=()=>{let ok=0;$$('.bl').forEach(i=>{const g=i.value.trim().toLowerCase()===String(ans[i.dataset.n]||'').trim().toLowerCase();i.className='bl '+(g?'ok':'bad');ok+=g});
-    $('#res').innerHTML=ok===n?`<p class="big">${tr('right')}</p>`:`<p class="err">${tr('ans')} <b>${esc(ans.join(', '))}</b></p>`};
+  const ins=$$('.bl'),mark=()=>$$('.chip').forEach(c=>c.classList.toggle('sel',ins.some(i=>nz(i.value)===c.textContent)));
+  $$('.chip').forEach(c=>c.onclick=()=>{(ins.find(i=>!i.value)||ins[ins.length-1]).value=c.textContent;mark()});
+  ins.forEach(i=>i.oninput=mark);
+  $('#chk').onclick=()=>{let ok=0,k=0;
+    ins.forEach(i=>{const g=!!bl[i.dataset.n]?.ok.has(nz(i.value));i.className='bl '+(g?'ok':'bad');ok+=g});
+    const full=esc(q.english).replace(/_{2,}/g,()=>`<mark>${esc(bl[k++]?.a??'')}</mark>`);
+    $('#res').innerHTML=ok===n&&n?`<p class="big okmsg">${tr('right')}</p>`
+      :`<p class="err"><b>${tr('wrong')} ${esc(bl.map(b=>b.a).join(', '))}</b></p><p class="en">${tr('full')} ${full}</p>`};
   $('#nxt').onclick=()=>{P.i++;showQ()}}
 async function renderFC(){F.cs=(await all('cards')).filter(c=>c.due<=Date.now()).sort((a,b)=>b.count-a.count||a.due-b.due);F.i=0;
   F.cs.length?showCard():$('#prac').innerHTML=`<p class="empty">${tr('fcEmpty')}</p>`}
