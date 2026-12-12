@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b2a6b">
+<script>document.documentElement.dataset.theme=localStorage.bb_theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')</script>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>BhashaBridge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Bhasha<mark>Bridge</mark></h1>
+  <div class="hb"><button id="lgBtn"></button><button id="thBtn">🌙</button><button id="setBtn">⚙️</button></div>
+</header>
+<main>
+  <section id="v-lib">
+    <div class="row">
+      <label class="btn"><span data-i="cam"></span><input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="btn alt"><span data-i="gal"></span><input id="gal" type="file" accept="image/*" hidden></label>
+      <label class="btn alt"><span data-i="pdf"></span><input id="pdf" type="file" accept="application/pdf" hidden></label>
+    </div>
+    <h2 data-i="books"></h2>
+    <div id="docs"></div>
+  </section>
+  <section id="v-read" hidden>
+    <div class="bar"><button id="back" data-i="back"></button><span><button id="prev">‹</button> <b id="pg"></b> <button id="next">›</button></span></div>
+    <div class="row" id="cbar"><button class="btn alt" id="full" data-i="full"></button><button class="btn" id="go" data-i="go"></button></div>
+    <div class="pagebox"><div class="stage"><canvas id="cv"></canvas>
+      <div id="crop" hidden><i class="h" data-h="nw"></i><i class="h" data-h="n"></i><i class="h" data-h="ne"></i><i class="h" data-h="e"></i><i class="h" data-h="se"></i><i class="h" data-h="s"></i><i class="h" data-h="sw"></i><i class="h" data-h="w"></i></div>
+    </div></div>
+    <div id="out"></div>
+  </section>
+  <section id="v-prac" hidden>
+    <div class="seg"><button id="m-pp" class="on" data-i="mpp"></button><button id="m-fc" data-i="mfc"></button></div>
+    <div id="prac"></div>
+  </section>
+</main>
+<nav><button data-v="lib" class="on">📚<span data-i="nlib"></span></button><button data-v="prac">🎯<span data-i="nprac"></span></button></nav>
+
+<dialog id="dlg">
+  <h2 data-i="setT"></h2>
+  <p class="guide" data-ih="guide"></p>
+  <input id="key" type="password" placeholder="AIza..." autocomplete="off">
+  <div class="row"><button class="btn" id="saveKey" data-i="save"></button><button class="btn alt" id="closeDlg" data-i="close"></button></div>
+  <div class="row"><button class="btn alt" id="exp" data-i="exp"></button><label class="btn alt"><span data-i="imp"></span><input id="imp" type="file" accept=".json,application/json" hidden></label></div>
+</dialog>
+<button id="ask" data-i="ask" hidden></button>
+<div id="banner" role="status"></div>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
