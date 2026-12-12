@@ -30,8 +30,10 @@ chk:['Check','जाँचें'],nxt:['Next ›','अगला ›'],right:['�
 fcEmpty:['No cards yet. Words are added when you analyze a page.','अभी कोई कार्ड नहीं है। पेज एनालाइज़ करने पर शब्द यहाँ जुड़ते हैं।'],
 fcDone:['🎉 All cards done for today!','🎉 आज के सारे कार्ड पूरे!'],seen:['seen %s×','%s बार आया'],tap:['Tap to see the Hindi meaning','हिंदी अर्थ देखने के लिए टैप करें'],
 again:['Again','फिर से'],know:['Got it ✓','याद है ✓'],
-ask:['✨ Ask Gemini','✨ Gemini से पूछें'],askCopied:['Copied! Press Ctrl+V in Gemini','कॉपी हो गया! Gemini में Ctrl+V दबाएँ'],askPopup:['Popup blocked —','पॉपअप ब्लॉक है —'],askOpen:['Open Gemini','Gemini खोलें'],
-askCopiedTxt:['Prompt copied! Add the image yourself in Gemini','प्रॉम्प्ट कॉपी हो गया! Gemini में इमेज खुद जोड़ें'],askFail:['Could not copy — opening Gemini','कॉपी नहीं हो पाया — Gemini खुल रहा है']};
+ask:['✨ Ask Gemini','✨ Gemini से पूछें'],askCopied:['Image + Prompt copied! Press Ctrl+V in Gemini','इमेज + प्रॉम्प्ट कॉपी हो गया! Gemini में Ctrl+V दबाएँ'],askPopup:['Popup blocked —','पॉपअप ब्लॉक है —'],askOpen:['Open Gemini','Gemini खोलें'],
+askCopiedTxt:['Prompt copied! Add the image yourself in Gemini','प्रॉम्प्ट कॉपी हो गया! Gemini में इमेज खुद जोड़ें'],askFail:['Could not copy — opening Gemini','कॉपी नहीं हो पाया — Gemini खुल रहा है'],
+retry:['⏳ Gemini is busy — retrying with %s…','⏳ Gemini व्यस्त है — %s से दोबारा कोशिश हो रही है…'],
+busy:['Gemini is very busy right now (503) — please try again in a minute.','Gemini पर अभी बहुत भीड़ है (503) — एक मिनट बाद फिर कोशिश करें।']};
 let lang=localStorage.bb_lang==='en'?'en':'hi';
 const tr=(k,a)=>String(D[k][lang==='en'?0:1]).replace('%s',a??'');
 const toast=m=>{const t=$('#toast');t.textContent=m;t.className='show';clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',3500)};
@@ -137,9 +139,23 @@ Rules:
 - hindi_explanation: teach the exact concept in this crop like a clear, friendly teacher talking to one student, in simple spoken Devanagari Hindi (technical English terms may stay in English). It MUST use strictly fewer words than the English text of the crop (word count is given below; if it is 0, count the words in the image yourself). Aim for about 60% of that count. No filler.
 - keywords: 6-10 items; each "word" must appear exactly as written in the crop text (1-3 words) so it can be highlighted.
 - connectors: 4-6 items. plug_and_play: exactly 3 items; blanks must be keywords or connectors from this crop. Use simple words.`;
-const API='https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+const MODELS=['gemini-3.5-flash-lite','gemini-4-hydrogen','gemini-3.5-flash'];
+const api=m=>`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// tries each model in order; on 503/429 (or 404 for a backup model) waits 2s and moves to the next one
+async function callGemini(key,body,onRetry){let last;
+  for(let i=0;i<MODELS.length;i++){
+    if(i){onRetry(MODELS[i]);await sleep(2000)}
+    let r;try{r=await fetch(api(MODELS[i]),{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body})}
+    catch(e){console.error('Gemini network error:',e);throw new Error(tr('netErr'))}
+    const raw=await r.text();let j=null;try{j=JSON.parse(raw)}catch{}
+    if(r.ok)return j;
+    console.error('Gemini API error',MODELS[i],r.status,j||raw);
+    last=new Error(apiHint(r.status,j?.error?.message||raw.slice(0,300)));
+    if(![503,429].includes(r.status)&&!(i&&r.status===404))throw last}
+  throw last}
 const cleanB64=s=>String(s).replace(/^data:[^;,]*;base64,/,'').replace(/\s/g,'');
-const apiHint=(st,m)=>(st===400?(/api key/i.test(m)?tr('keyBad'):tr('reqErr')):{403:tr('forbidden'),404:tr('notFound'),429:tr('quota')}[st]||tr('server',st))+'\n'+m;
+const apiHint=(st,m)=>(st===400?(/api key/i.test(m)?tr('keyBad'):tr('reqErr')):{403:tr('forbidden'),404:tr('notFound'),429:tr('quota'),503:tr('busy')}[st]||tr('server',st))+'\n'+m;
 let tw;
 async function ocr(c){if(!window.Tesseract)throw new Error('Tesseract not loaded');
   tw=tw||await Tesseract.createWorker('eng');
@@ -165,13 +181,9 @@ async function analyze(){const key=(localStorage.bb_key||'').trim();
     try{o=await ocr(cc)}catch(e){console.error('OCR failed',e);toast(tr('ocrFail'))}
     const n=(o.text.match(/\S+/g)||[]).length;
     $('#out').innerHTML=`<p class="load">${tr('anaRun')}</p>`;
-    let r;
-    try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({contents:[{role:'user',parts:[{text:PROMPT+`\n\nOCR text of the crop (may have small errors; the image is the truth):\n"""${o.text.trim()}"""\nEnglish word count: ${n}`},{inline_data:{mime_type:'image/jpeg',data:cleanB64(jpg)}}]}],
-        generationConfig:{responseMimeType:'application/json',temperature:.3}})})}
-    catch(netErr){console.error('Gemini network error:',netErr);throw new Error(tr('netErr'))}
-    const raw=await r.text();let j=null;try{j=JSON.parse(raw)}catch{}
-    if(!r.ok){const m=j?.error?.message||raw.slice(0,300);console.error('Gemini API error',r.status,j||raw);throw new Error(apiHint(r.status,m))}
+    const j=await callGemini(key,JSON.stringify({contents:[{role:'user',parts:[{text:PROMPT+`\n\nOCR text of the crop (may have small errors; the image is the truth):\n"""${o.text.trim()}"""\nEnglish word count: ${n}`},{inline_data:{mime_type:'image/jpeg',data:cleanB64(jpg)}}]}],
+        generationConfig:{responseMimeType:'application/json',temperature:.3}}),
+      m=>{if(same())$('#out').innerHTML=`<p class="load">${tr('retry',m)}</p>`});
     const cand=j?.candidates?.[0];
     if(!cand){console.error('Gemini: no candidates',j);throw new Error(tr('noAns',j?.promptFeedback?.blockReason?' (blocked: '+j.promptFeedback.blockReason+')':''))}
     const text=(cand.content?.parts||[]).map(p=>p.text||'').join('').replace(/^\s*```(?:json)?|```\s*$/g,'').trim();
@@ -224,6 +236,20 @@ function showCard(){const c=F.cs[F.i];if(!c){$('#prac').innerHTML=`<p class="emp
 
 /* ---------- Ask Gemini (share / clipboard handoff) ---------- */
 const syncAsk=()=>{$('#ask').hidden=$('#v-read').hidden||!crop.hidden||!$('#out .card')};
+const BANNER_TXT='Explain this concept simply like a teacher in Hindi, and help me write a short English exam answer for it.';
+// offscreen canvas: white prompt banner on top + cropped page below -> PNG blob (one paste = instructions + image)
+function withBanner(){const w=cv.width,fs=Math.max(18,Math.min(34,Math.round(w/38))),pad=Math.round(fs*.7),lh=Math.round(fs*1.35),
+    c=document.createElement('canvas'),x=c.getContext('2d'),font=`600 ${fs}px "Noto Sans Devanagari",system-ui,sans-serif`,lines=[];
+  x.font=font;let ln='';
+  for(const wd of BANNER_TXT.split(' ')){const t=ln?ln+' '+wd:wd;if(ln&&x.measureText(t).width>w-2*pad){lines.push(ln);ln=wd}else ln=t}
+  lines.push(ln);
+  const bh=Math.max(90,lines.length*lh+2*pad);
+  c.width=w;c.height=bh+cv.height;                     // resizing resets the context, so set styles again
+  x.fillStyle='#fff';x.fillRect(0,0,w,c.height);
+  x.font=font;x.fillStyle='#1c2140';x.textBaseline='middle';
+  const top=(bh-lines.length*lh)/2;lines.forEach((l,i)=>x.fillText(l,pad,top+lh*i+lh/2));
+  x.fillStyle='#1b2a6b';x.fillRect(0,bh-3,w,3);x.drawImage(cv,0,bh);
+  return new Promise(r=>c.toBlob(r,'image/png'))}
 async function askGemini(){
   const topic=R.last?.topic_title?.en||'this topic',
     prompt=`I am a Hindi-medium polytechnic student studying ${topic}. Here is my textbook page. Please explain this concept simply in Hindi like a teacher and help me clear my doubts about how to write this answer in my English exam.`,
@@ -233,7 +259,7 @@ async function askGemini(){
     if(!navigator.canShare||navigator.canShare({files:[f]})){
       try{await navigator.share({files:[f],text:prompt});return}
       catch(e){if(e.name==='AbortError')return;console.error('Share failed',e)}}}
-  try{await navigator.clipboard.write([new ClipboardItem({'image/png':blob('image/png'),'text/plain':new Blob([prompt],{type:'text/plain'})})]);banner(tr('askCopied'))}
+  try{await navigator.clipboard.write([new ClipboardItem({'image/png':withBanner()})]);toast(tr('askCopied'))}
   catch(e){console.error('Image copy failed',e);
     try{await navigator.clipboard.writeText(prompt);toast(tr('askCopiedTxt'))}catch(e2){console.error('Text copy failed',e2);toast(tr('askFail'))}}
   setTimeout(()=>{const w=window.open('https://gemini.google.com/app','_blank');
@@ -261,4 +287,4 @@ $('#lgBtn').onclick=()=>{lang=lang==='en'?'hi':'en';localStorage.bb_lang=lang;ap
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 navigator.storage?.persist?.();
 applyLang();renderDocs();
-if(!localStorage.bb_key)$('#dlg').showModal();s
+if(!localStorage.bb_key)$('#dlg').showModal();
